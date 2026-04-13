@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: change-radar
+    runtime: node
+    buildCommand: npm install && npm run seed
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MOCK_AI
+        value: "true"
+      - key: PORT
+        value: "10000"

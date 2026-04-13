@@ -1,0 +1,1101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI-Powered Change Orchestration Engine</title>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.0/dist/cdn.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/apexcharts@3/dist/apexcharts.min.js"
+      onerror="this.onerror=null;this.src='/vendor/apexcharts.min.js'"
+    ></script>
+  </head>
+  <body class="min-h-screen bg-slate-100 text-slate-900">
+    <div x-data="appData()" x-init="loadDashboard()" class="mx-auto max-w-7xl space-y-6 px-4 py-6">
+      <header class="rounded-2xl bg-slate-900 px-6 py-5 text-white shadow">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p class="text-sm uppercase tracking-[0.2em] text-cyan-300">Executive dashboard</p>
+            <h1 class="text-3xl font-semibold">AI-Powered Change Orchestration Engine</h1>
+            <p class="mt-2 max-w-3xl text-sm text-slate-300">
+              View portfolio load, detect collisions, and simulate safer sequencing decisions.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <span
+              class="rounded-full px-3 py-1 text-sm font-medium"
+              :class="analysisStageClass(analysisStage)"
+              x-text="`Analysis: ${analysisStage}`"
+            ></span>
+            <template x-if="fromCache">
+              <span class="rounded-full bg-emerald-100 px-3 py-1 text-sm font-medium text-emerald-800">Cached</span>
+            </template>
+          </div>
+        </div>
+      </header>
+
+      <section class="grid gap-4 md:grid-cols-3">
+        <article class="rounded-2xl bg-white p-5 shadow">
+          <p class="text-sm font-medium text-slate-500">Total Initiatives</p>
+          <p class="mt-2 text-3xl font-semibold" x-text="summary.initiativeCount"></p>
+        </article>
+        <article class="rounded-2xl bg-white p-5 shadow">
+          <p class="text-sm font-medium text-slate-500">High-Load Teams</p>
+          <p class="mt-2 text-3xl font-semibold" x-text="summary.highLoadTeamCount"></p>
+        </article>
+        <article class="rounded-2xl bg-white p-5 shadow">
+          <p class="text-sm font-medium text-slate-500">Active Conflicts</p>
+          <p class="mt-2 text-3xl font-semibold" x-text="summary.conflictCount"></p>
+        </article>
+      </section>
+
+      <template x-if="toast.visible">
+        <div
+          class="rounded-xl border px-4 py-3 shadow"
+          :class="toast.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'"
+          x-text="toast.message"
+        ></div>
+      </template>
+
+      <template x-if="dashboardError">
+        <div class="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow">
+          <h2 class="text-lg font-semibold text-amber-900">Dashboard unavailable</h2>
+          <p class="mt-2 text-sm text-amber-800" x-text="dashboardError"></p>
+          <button
+            class="mt-4 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white"
+            type="button"
+            @click="loadDashboard()"
+          >
+            Retry
+          </button>
+        </div>
+      </template>
+
+      <section class="grid gap-6 lg:grid-cols-[1.35fr_0.65fr]">
+        <div class="space-y-6">
+          <section class="rounded-2xl bg-white p-5 shadow">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-xl font-semibold">Change load heatmap</h2>
+                <p class="mt-1 text-sm text-slate-500">
+                  Green &lt; 4, amber 4-&lt;7, red &ge; 7.
+                </p>
+              </div>
+            </div>
+            <div id="heatmap-container" class="mt-4 min-h-[360px]"></div>
+          </section>
+
+          <section class="rounded-2xl bg-white p-5 shadow">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <h2 class="text-xl font-semibold">Portfolio list</h2>
+              <div class="flex flex-wrap gap-3">
+                <div>
+                  <label class="sr-only" for="filterBusinessUnit">Filter by Business Unit</label>
+                  <select 
+                    id="filterBusinessUnit" 
+                    x-model="filters.businessUnit" 
+                    class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    <option value="">All Business Units</option>
+                    <template x-for="unit in uniqueBusinessUnits" :key="unit">
+                      <option :value="unit" x-text="unit"></option>
+                    </template>
+                  </select>
+                </div>
+                <div>
+                  <label class="sr-only" for="filterTeam">Filter by Team</label>
+                  <select 
+                    id="filterTeam" 
+                    x-model="filters.team" 
+                    class="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    <option value="">All Teams</option>
+                    <template x-for="team in teams" :key="team.slug">
+                      <option :value="team.slug" x-text="team.label"></option>
+                    </template>
+                  </select>
+                </div>
+                <button 
+                  x-show="filters.businessUnit || filters.team || filters.fromHeatmap"
+                  class="rounded-lg bg-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-300"
+                  @click="clearFilters()"
+                >
+                  Clear filters
+                </button>
+              </div>
+            </div>
+            
+            <!-- Heatmap filter indicator -->
+            <template x-if="filters.fromHeatmap">
+              <div class="mt-3 flex items-center gap-2 rounded-lg bg-cyan-50 px-3 py-2 text-sm text-cyan-800">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+                <span>Showing initiatives affecting <strong x-text="filters.team"></strong> in <strong x-text="filters.month"></strong></span>
+                <button class="ml-auto text-cyan-600 hover:text-cyan-800" @click="clearFilters()">×</button>
+              </div>
+            </template>
+            
+            <div class="mt-4 overflow-x-auto">
+              <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50">
+                  <tr>
+                    <th class="px-3 py-2 text-left font-medium text-slate-600">Initiative</th>
+                    <th class="px-3 py-2 text-left font-medium text-slate-600">Business Unit</th>
+                    <th class="px-3 py-2 text-left font-medium text-slate-600">Teams</th>
+                    <th class="px-3 py-2 text-left font-medium text-slate-600">People</th>
+                    <th class="px-3 py-2 text-left font-medium text-slate-600">Dates</th>
+                    <th class="px-3 py-2 text-left font-medium text-slate-600">Stage</th>
+                    <th class="px-3 py-2 text-left font-medium text-slate-600">Normalisation</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <template x-for="initiative in filteredInitiatives" :key="initiative.id">
+                    <tr>
+                      <td class="px-3 py-3 font-medium text-slate-900">
+                        <div class="flex items-center gap-2">
+                          <span x-text="initiative.name"></span>
+                          <template x-if="hasConflict(initiative.id)">
+                            <span class="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">Conflict</span>
+                          </template>
+                        </div>
+                      </td>
+                      <td class="px-3 py-3" x-text="initiative.businessUnit"></td>
+                      <td class="px-3 py-3" x-text="initiative.impactedTeams.join(', ')"></td>
+                      <td class="px-3 py-3" x-text="initiative.peopleAffected"></td>
+                      <td class="px-3 py-3">
+                        <div class="text-slate-700">
+                          <span x-text="initiative.startDate"></span>
+                          <span> -> </span>
+                          <span x-text="initiative.endDate"></span>
+                        </div>
+                        <template x-if="initiative.simStartDate && initiative.simEndDate">
+                          <div class="mt-1 text-xs text-cyan-700">
+                            Sim: <span x-text="initiative.simStartDate"></span> ->
+                            <span x-text="initiative.simEndDate"></span>
+                          </div>
+                        </template>
+                      </td>
+                      <td class="px-3 py-3 capitalize" x-text="initiative.stage"></td>
+                      <td class="px-3 py-3">
+                        <span
+                          class="inline-flex rounded-full px-2 py-1 text-xs font-semibold"
+                          :class="normalisationClass(initiative.normalisationStatus)"
+                          :title="initiative.normalisationError || ''"
+                          x-text="initiative.normalisationStatus"
+                        ></span>
+                      </td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+              
+              <!-- Empty state when no initiatives match filters -->
+              <template x-if="filteredInitiatives.length === 0 && initiatives.length > 0">
+                <div class="py-8 text-center text-slate-500">
+                  <svg class="mx-auto h-12 w-12 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                  </svg>
+                  <p class="mt-2 text-sm">No initiatives match current filters</p>
+                  <button @click="clearFilters()" class="mt-2 text-cyan-600 hover:text-cyan-700 text-sm font-medium">
+                    Clear filters
+                  </button>
+                </div>
+              </template>
+            </div>
+          </section>
+        </div>
+
+        <div class="space-y-6">
+          <section id="submit-initiative-section" class="rounded-2xl bg-white p-5 shadow">
+            <h2 class="text-xl font-semibold">Submit initiative</h2>
+            <p class="mt-1 text-sm text-slate-500">Describe in natural language, upload documents, or enter details manually.</p>
+            
+            <!-- Natural Language Input Section -->
+            <div class="mt-4 rounded-lg border-2 border-dashed border-violet-300 bg-violet-50 p-4">
+              <label class="mb-2 block text-sm font-medium text-slate-700">Describe your initiative (natural language)</label>
+              <textarea 
+                x-model="naturalLanguageInput"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                rows="3"
+                placeholder="e.g., We're rolling out a new CRM system to the Sales and Customer Success teams starting in August, affecting around 200 people. The project is currently in planning phase and should complete by October."
+              ></textarea>
+              <button 
+                type="button" 
+                class="mt-2 w-full rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-50"
+                :disabled="!naturalLanguageInput || extractingNL"
+                @click="extractFromNaturalLanguage()"
+              >
+                <span x-text="extractingNL ? 'AI Extracting...' : '✨ Extract with AI'"></span>
+              </button>
+            </div>
+            
+            <!-- Document Upload Section -->
+            <div class="mt-4 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-4">
+              <div class="flex items-center gap-4">
+                <div class="flex-1">
+                  <label class="mb-1 block text-sm font-medium text-slate-700">Or upload documents</label>
+                  <p class="text-xs text-slate-500">Upload project briefs, change proposals, or comms plans.</p>
+                </div>
+                <label class="cursor-pointer rounded-lg bg-slate-600 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
+                  <span>Upload Files</span>
+                  <input type="file" class="hidden" multiple accept=".pdf,.doc,.docx,.txt,.xlsx,.pptx" @change="handleFileUpload($event)" />
+                </label>
+              </div>
+              <template x-if="uploadedFiles.length > 0">
+                <div class="mt-3 space-y-2">
+                  <template x-for="(file, index) in uploadedFiles" :key="index">
+                    <div class="flex items-center justify-between rounded bg-white px-3 py-2 text-sm">
+                      <span x-text="file.name" class="text-slate-700"></span>
+                      <button type="button" class="text-slate-400 hover:text-rose-600" @click="removeFile(index)">×</button>
+                    </div>
+                  </template>
+                  <button type="button" class="w-full rounded-lg bg-violet-100 px-4 py-2 text-sm font-medium text-violet-700 hover:bg-violet-200" @click="extractFromDocuments()">
+                    <span x-text="extracting ? 'AI Extracting...' : '✨ Extract with AI'"></span>
+                  </button>
+                </div>
+              </template>
+            </div>
+            
+            <div class="mt-4 flex items-center gap-2 text-xs text-slate-400">
+              <span class="h-px flex-1 bg-slate-200"></span>
+              <span>or enter manually</span>
+              <span class="h-px flex-1 bg-slate-200"></span>
+            </div>
+            
+            <form class="mt-4 space-y-4" @submit.prevent="submitInitiative()">
+              <div>
+                <label class="mb-1 block text-sm font-medium text-slate-700" for="name">Initiative name</label>
+                <input id="name" x-model="form.name" class="w-full rounded-lg border border-slate-300 px-3 py-2" type="text" />
+              </div>
+              <div>
+                <label class="mb-1 block text-sm font-medium text-slate-700" for="businessUnit">Business unit</label>
+                <input id="businessUnit" x-model="form.businessUnit" class="w-full rounded-lg border border-slate-300 px-3 py-2" type="text" />
+              </div>
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label class="mb-1 block text-sm font-medium text-slate-700" for="peopleAffected">People affected</label>
+                  <input
+                    id="peopleAffected"
+                    x-model="form.peopleAffected"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    type="number"
+                    min="1"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-sm font-medium text-slate-700" for="stage">Stage</label>
+                  <select id="stage" x-model="form.stage" class="w-full rounded-lg border border-slate-300 px-3 py-2">
+                    <option value="planning">Planning</option>
+                    <option value="in-flight">In-flight</option>
+                    <option value="embedding">Embedding</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label class="mb-1 block text-sm font-medium text-slate-700" for="startDate">Start date</label>
+                  <input id="startDate" x-model="form.startDate" class="w-full rounded-lg border border-slate-300 px-3 py-2" type="date" />
+                </div>
+                <div>
+                  <label class="mb-1 block text-sm font-medium text-slate-700" for="endDate">End date</label>
+                  <input
+                    id="endDate"
+                    x-model="form.endDate"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    type="date"
+                    :min="form.startDate"
+                  />
+                </div>
+              </div>
+              <div>
+                <label class="mb-1 block text-sm font-medium text-slate-700" for="teams">Impacted teams</label>
+                <select
+                  id="teams"
+                  x-model="form.impactedTeams"
+                  class="h-32 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  multiple
+                >
+                  <template x-for="team in teams" :key="team.slug">
+                    <option :value="team.slug" x-text="team.label"></option>
+                  </template>
+                </select>
+              </div>
+              <template x-if="Object.keys(fieldErrors).length">
+                <div class="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                  <template x-for="[key, value] in Object.entries(fieldErrors)" :key="key">
+                    <p><span class="font-medium" x-text="key"></span>: <span x-text="value"></span></p>
+                  </template>
+                </div>
+              </template>
+              <button
+                class="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                type="submit"
+                :disabled="submitting"
+              >
+                <span x-text="submitting ? 'Submitting...' : 'Submit initiative'"></span>
+              </button>
+            </form>
+          </section>
+
+          <section class="rounded-2xl bg-white p-5 shadow">
+            <h2 class="text-xl font-semibold">Simulate timing</h2>
+            <div class="mt-4 space-y-4">
+              <div>
+                <label class="mb-1 block text-sm font-medium text-slate-700" for="simulationInitiative">Initiative</label>
+                <select
+                  id="simulationInitiative"
+                  x-model="simulation.initiativeId"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2"
+                >
+                  <option value="">Select initiative</option>
+                  <template x-for="initiative in initiatives" :key="initiative.id">
+                    <option :value="String(initiative.id)" x-text="initiative.name"></option>
+                  </template>
+                </select>
+              </div>
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label class="mb-1 block text-sm font-medium text-slate-700" for="simStartDate">Sim start</label>
+                  <input
+                    id="simStartDate"
+                    x-model="simulation.simStartDate"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    type="date"
+                  />
+                </div>
+                <div>
+                  <label class="mb-1 block text-sm font-medium text-slate-700" for="simEndDate">Sim end</label>
+                  <input
+                    id="simEndDate"
+                    x-model="simulation.simEndDate"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    type="date"
+                    :min="simulation.simStartDate"
+                  />
+                </div>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-4">
+                <button class="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50" type="button" :disabled="simulating" @click="simulate()">
+                  Simulate
+                </button>
+                <button class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50" type="button" :disabled="simulating" @click="saveSimulation()">
+                  Save
+                </button>
+                <button class="rounded-lg bg-slate-200 px-4 py-2 text-sm font-medium text-slate-800 disabled:opacity-50" type="button" :disabled="simulating" @click="resetSimulation()">
+                  Reset
+                </button>
+                <button class="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50" type="button" :disabled="loadingSuggestions || !simulation.initiativeId" @click="getTimingSuggestions()">
+                  <span x-text="loadingSuggestions ? 'Analyzing...' : 'AI Suggest'"></span>
+                </button>
+              </div>
+
+              <!-- Timing Suggestions Panel -->
+              <template x-if="timingSuggestions">
+                <div id="timing-suggestions-panel" class="mt-4 rounded-xl border border-violet-200 bg-violet-50 p-4">
+                  <div class="flex items-center justify-between">
+                    <h3 class="font-semibold text-violet-900">AI Timing Analysis</h3>
+                    <button @click="timingSuggestions = null" class="text-violet-600 hover:text-violet-800">
+                      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                  
+                  <!-- Current Assessment -->
+                  <div class="mt-3 rounded-lg bg-white p-3">
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-medium text-slate-700">Current Timing:</span>
+                      <span class="rounded-full px-2 py-0.5 text-xs font-semibold"
+                            :class="{
+                              'bg-green-100 text-green-800': timingSuggestions.currentTimingAssessment?.riskLevel === 'low',
+                              'bg-amber-100 text-amber-800': timingSuggestions.currentTimingAssessment?.riskLevel === 'medium',
+                              'bg-red-100 text-red-800': timingSuggestions.currentTimingAssessment?.riskLevel === 'high'
+                            }"
+                            x-text="timingSuggestions.currentTimingAssessment?.riskLevel + ' risk'"></span>
+                    </div>
+                    <p class="mt-1 text-sm text-slate-600" x-text="timingSuggestions.currentTimingAssessment?.recommendation"></p>
+                    <template x-if="timingSuggestions.currentTimingAssessment?.overloadedTeams?.length > 0">
+                      <p class="mt-1 text-xs text-red-600">
+                        Overloaded teams: <span x-text="timingSuggestions.currentTimingAssessment.overloadedTeams.join(', ')"></span>
+                      </p>
+                    </template>
+                  </div>
+
+                  <!-- Analysis Summary -->
+                  <p class="mt-3 text-sm text-violet-800" x-text="timingSuggestions.analysisSummary"></p>
+
+                  <!-- Suggested Windows -->
+                  <div class="mt-3 space-y-2">
+                    <template x-for="(suggestion, index) in timingSuggestions.suggestions" :key="index">
+                      <div class="rounded-lg border bg-white p-3 hover:border-violet-300 cursor-pointer transition-colors"
+                           @click="applySuggestion(suggestion)">
+                        <div class="flex items-center justify-between">
+                          <span class="font-medium text-slate-800" x-text="suggestion.label"></span>
+                          <div class="flex items-center gap-2">
+                            <span class="rounded-full px-2 py-0.5 text-xs font-semibold"
+                                  :class="{
+                                    'bg-green-100 text-green-800': suggestion.riskLevel === 'low',
+                                    'bg-amber-100 text-amber-800': suggestion.riskLevel === 'medium',
+                                    'bg-red-100 text-red-800': suggestion.riskLevel === 'high'
+                                  }"
+                                  x-text="suggestion.riskLevel"></span>
+                            <span class="text-xs text-emerald-600" x-text="'−' + suggestion.conflictsAvoided + ' conflicts'"></span>
+                          </div>
+                        </div>
+                        <p class="mt-1 text-sm text-cyan-700">
+                          <span x-text="suggestion.startDate"></span> → <span x-text="suggestion.endDate"></span>
+                        </p>
+                        <p class="mt-1 text-xs text-slate-500" x-text="suggestion.rationale"></p>
+                        <p class="mt-1 text-xs text-violet-600">Click to apply this timing</p>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </section>
+
+          <section class="rounded-2xl bg-white p-5 shadow">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xl font-semibold">Conflicts</h2>
+              <span class="text-sm text-slate-500" x-text="`${conflicts.length} active`"></span>
+            </div>
+            <div class="mt-4 space-y-3">
+              <template x-if="!conflicts.length">
+                <p class="text-sm text-slate-500">No conflicts detected.</p>
+              </template>
+              <template x-for="conflict in conflicts" :key="conflict.id">
+                <article class="rounded-xl border border-slate-200 p-4">
+                  <div class="flex items-center justify-between gap-3">
+                    <h3 class="font-semibold text-slate-900" x-text="conflict.initiativeNames.join(' / ')"></h3>
+                    <span class="rounded-full px-2 py-1 text-xs font-semibold" :class="severityClass(conflict.severity)" x-text="conflict.severity"></span>
+                  </div>
+                  <p class="mt-2 text-sm text-slate-600">
+                    Teams: <span x-text="conflict.affectedTeams.join(', ')"></span>
+                  </p>
+                  <p class="text-sm text-slate-600">
+                    Overlap: <span x-text="conflict.overlapMonths.join(', ')"></span>
+                  </p>
+                  <template x-if="conflict.narrative">
+                    <p class="mt-2 text-sm text-slate-700" x-text="conflict.narrative"></p>
+                  </template>
+                </article>
+              </template>
+            </div>
+          </section>
+
+          <section class="rounded-2xl bg-white p-5 shadow">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-xl font-semibold">Recommendations</h2>
+              <button
+                class="rounded-lg bg-slate-200 px-3 py-2 text-sm font-medium text-slate-800"
+                type="button"
+                @click="refreshRecommendations()"
+              >
+                Retry analysis
+              </button>
+            </div>
+            <div class="mt-4 space-y-3">
+              <template x-if="recommendationError">
+                <div class="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="font-medium text-amber-900">AI analysis is unavailable right now.</p>
+                      <p class="mt-1 text-sm text-amber-800" x-text="recommendationError"></p>
+                    </div>
+                    <button
+                      class="rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white"
+                      type="button"
+                      @click="refreshRecommendations()"
+                    >
+                      Retry analysis
+                    </button>
+                  </div>
+                </div>
+              </template>
+              <template x-if="!recommendations.length">
+                <p class="text-sm text-slate-500">Recommendations will appear after analysis completes.</p>
+              </template>
+              <template x-for="recommendation in recommendations" :key="`${recommendation.rank}-${recommendation.action}`">
+                <article class="rounded-xl border border-slate-200 p-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="text-xs uppercase tracking-wide text-slate-500">Rank <span x-text="recommendation.rank"></span></p>
+                      <h3 class="mt-1 font-semibold text-slate-900" x-text="recommendation.action"></h3>
+                    </div>
+                    <span class="rounded-full px-2 py-1 text-xs font-semibold" :class="confidenceClass(recommendation.confidence)" x-text="recommendation.confidence"></span>
+                  </div>
+                  <p class="mt-2 text-sm text-slate-700" x-text="recommendation.reason"></p>
+                  <p class="mt-2 text-sm text-slate-600">
+                    Risk reduction:
+                    <span x-text="recommendation.expectedRiskReduction"></span>
+                  </p>
+                </article>
+              </template>
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      function appData() {
+        return {
+          teams: [],
+          initiatives: [],
+          loadMatrix: {},
+          conflicts: [],
+          recommendations: [],
+          summary: {
+            initiativeCount: 0,
+            highLoadTeamCount: 0,
+            conflictCount: 0
+          },
+          fromCache: false,
+          simulating: false,
+          analysing: false,
+          analysisStage: "idle",
+          dashboardError: "",
+          recommendationError: "",
+          fieldErrors: {},
+          submitting: false,
+          uploadedFiles: [],
+          extracting: false,
+          naturalLanguageInput: "",
+          extractingNL: false,
+          chart: null,
+          toast: {
+            visible: false,
+            type: "success",
+            message: ""
+          },
+          form: {
+            name: "",
+            businessUnit: "",
+            impactedTeams: [],
+            peopleAffected: "",
+            startDate: "",
+            endDate: "",
+            stage: "planning"
+          },
+          simulation: {
+            initiativeId: "",
+            simStartDate: "",
+            simEndDate: ""
+          },
+          timingSuggestions: null,
+          loadingSuggestions: false,
+          filters: {
+            businessUnit: "",
+            team: "",
+            month: "",
+            fromHeatmap: false
+          },
+          get uniqueBusinessUnits() {
+            const units = [...new Set(this.initiatives.map(i => i.businessUnit))];
+            return units.filter(Boolean).sort();
+          },
+          get filteredInitiatives() {
+            return this.initiatives.filter(initiative => {
+              // Business unit filter
+              if (this.filters.businessUnit && initiative.businessUnit !== this.filters.businessUnit) {
+                return false;
+              }
+              // Team filter
+              if (this.filters.team && !initiative.impactedTeams.includes(this.filters.team)) {
+                return false;
+              }
+              // Heatmap month filter - check if initiative spans this month
+              if (this.filters.fromHeatmap && this.filters.month) {
+                const start = new Date(initiative.simStartDate || initiative.startDate);
+                const end = new Date(initiative.simEndDate || initiative.endDate);
+                const filterMonth = new Date(this.filters.month + '-01');
+                const filterMonthEnd = new Date(filterMonth.getFullYear(), filterMonth.getMonth() + 1, 0);
+                
+                if (start > filterMonthEnd || end < filterMonth) {
+                  return false;
+                }
+              }
+              return true;
+            });
+          },
+          clearFilters() {
+            this.filters = {
+              businessUnit: "",
+              team: "",
+              month: "",
+              fromHeatmap: false
+            };
+          },
+          onHeatmapClick(team, month) {
+            this.filters = {
+              businessUnit: "",
+              team: team,
+              month: month,
+              fromHeatmap: true
+            };
+            // Scroll to portfolio list
+            document.querySelector('table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          },
+          showToast(type, message) {
+            this.toast = { visible: true, type, message };
+            window.clearTimeout(this.toastTimer);
+            this.toastTimer = window.setTimeout(() => {
+              this.toast.visible = false;
+            }, 3500);
+          },
+          nextFrame() {
+            return new Promise((resolve) => {
+              const schedule = window.requestAnimationFrame ?? ((callback) => window.setTimeout(callback, 0));
+              schedule(() => resolve());
+            });
+          },
+          normalisationClass(status) {
+            return {
+              normalised: "bg-emerald-100 text-emerald-800",
+              normalising: "bg-amber-100 text-amber-800",
+              failed: "bg-rose-100 text-rose-800",
+              submitted: "bg-slate-100 text-slate-700"
+            }[status] || "bg-slate-100 text-slate-700";
+          },
+          severityClass(severity) {
+            return {
+              high: "bg-rose-100 text-rose-800",
+              medium: "bg-amber-100 text-amber-800",
+              low: "bg-emerald-100 text-emerald-800"
+            }[severity] || "bg-slate-100 text-slate-700";
+          },
+          confidenceClass(confidence) {
+            return {
+              high: "bg-green-100 text-green-800",
+              medium: "bg-yellow-100 text-yellow-800",
+              low: "bg-gray-100 text-gray-600"
+            }[confidence] || "bg-slate-100 text-slate-700";
+          },
+          analysisStageClass(stage) {
+            return {
+              idle: "bg-slate-100 text-slate-800",
+              scoring: "bg-cyan-100 text-cyan-800",
+              detecting: "bg-indigo-100 text-indigo-800",
+              analysing: "bg-amber-100 text-amber-800",
+              done: "bg-emerald-100 text-emerald-800",
+              error: "bg-rose-100 text-rose-800"
+            }[stage] || "bg-slate-100 text-slate-800";
+          },
+          hasConflict(initiativeId) {
+            return this.conflicts.some((conflict) => conflict.initiativeIds.includes(initiativeId));
+          },
+          hasDashboardData(payload) {
+            return ["loadMatrix", "conflicts", "summary"].some((key) =>
+              Object.prototype.hasOwnProperty.call(payload, key)
+            );
+          },
+          applyDashboardPayload(payload) {
+            this.loadMatrix = payload.loadMatrix || {};
+            this.conflicts = payload.conflicts || [];
+            this.summary = payload.summary || this.summary;
+            this.fromCache = Boolean(payload.fromCache);
+            this.renderHeatmap(this.loadMatrix);
+          },
+          async fetchJson(url, options = {}) {
+            const result = await this.requestJson(url, options);
+
+            if (!result.ok) {
+              throw new Error(result.payload.message || "Request failed.");
+            }
+
+            return result.payload;
+          },
+          async requestJson(url, options = {}) {
+            const response = await fetch(url, options);
+            let payload = {};
+
+            try {
+              payload = await response.json();
+            } catch {
+              payload = {};
+            }
+
+            return {
+              ok: response.ok,
+              status: response.status,
+              payload
+            };
+          },
+          async loadDashboard() {
+            this.dashboardError = "";
+            this.recommendationError = "";
+            this.analysisStage = "scoring";
+
+            try {
+              const [teamsResult, initiativesResult] = await Promise.all([
+                this.requestJson("/api/teams"),
+                this.requestJson("/api/initiatives")
+              ]);
+
+              if (teamsResult.ok) {
+                this.teams = teamsResult.payload.teams;
+              }
+
+              if (initiativesResult.ok) {
+                this.initiatives = initiativesResult.payload.initiatives;
+              }
+
+              this.analysisStage = "detecting";
+              await this.nextFrame();
+              this.analysisStage = "analysing";
+              await this.nextFrame();
+              const dashboardResult = await this.requestJson("/api/dashboard");
+              const dashboardPayload = dashboardResult.payload;
+              const hasDashboardData = this.hasDashboardData(dashboardPayload);
+
+              if (hasDashboardData) {
+                this.applyDashboardPayload(dashboardPayload);
+              }
+
+              if (!dashboardResult.ok) {
+                this.analysisStage = dashboardPayload.analysisStage || "error";
+
+                if (hasDashboardData) {
+                  this.recommendationError = dashboardPayload.message || "Analysis refresh failed.";
+                  return;
+                }
+
+                this.dashboardError = dashboardPayload.message || "Dashboard request failed.";
+                return;
+              }
+
+              this.recommendations = dashboardPayload.recommendations || [];
+              this.recommendationError = "";
+              this.analysisStage = dashboardPayload.analysisStage || "done";
+            } catch (error) {
+              this.analysisStage = "error";
+              this.dashboardError = error.message;
+            }
+          },
+          renderHeatmap(matrix) {
+            if (!window.ApexCharts) {
+              this.dashboardError = "ApexCharts failed to load.";
+              return;
+            }
+
+            const container = document.getElementById("heatmap-container");
+            const teams = Object.keys(matrix).sort();
+            const monthSet = new Set();
+
+            for (const months of Object.values(matrix)) {
+              Object.keys(months).forEach((month) => monthSet.add(month));
+            }
+
+            const orderedMonths = [...monthSet].sort();
+            const series = teams.map((team) => ({
+              name: team,
+              data: orderedMonths.map((month) => ({
+                x: month,
+                y: matrix[team][month] ?? 0
+              }))
+            }));
+
+            if (!series.length) {
+              if (this.chart) {
+                this.chart.destroy();
+                this.chart = null;
+              }
+              container.innerHTML = '<p class="px-4 py-8 text-sm text-slate-500">No load data available yet.</p>';
+              return;
+            }
+
+            const options = {
+              chart: {
+                type: "heatmap",
+                height: 360,
+                toolbar: { show: false },
+                events: {
+                  dataPointSelection: (event, chartContext, config) => {
+                    const team = teams[config.seriesIndex];
+                    const month = orderedMonths[config.dataPointIndex];
+                    this.onHeatmapClick(team, month);
+                  }
+                }
+              },
+              dataLabels: {
+                enabled: false
+              },
+              series,
+              tooltip: {
+                custom: ({ series, seriesIndex, dataPointIndex, w }) => {
+                  const team = teams[seriesIndex];
+                  const month = orderedMonths[dataPointIndex];
+                  const value = series[seriesIndex][dataPointIndex];
+                  return `<div class="px-3 py-2">
+                    <div class="font-semibold">${team}</div>
+                    <div class="text-sm">${month}: Load ${value.toFixed(1)}</div>
+                    <div class="text-xs text-slate-500 mt-1">Click to see affected initiatives</div>
+                  </div>`;
+                }
+              },
+              plotOptions: {
+                heatmap: {
+                  radius: 6,
+                  colorScale: {
+                    ranges: [
+                      { from: 1, to: 3.99, color: "#22c55e", name: "Low" },
+                      { from: 4, to: 6.99, color: "#f59e0b", name: "Medium" },
+                      { from: 7, to: 10, color: "#ef4444", name: "High" }
+                    ]
+                  }
+                }
+              },
+              states: {
+                hover: {
+                  filter: {
+                    type: 'darken',
+                    value: 0.15
+                  }
+                }
+              },
+              stroke: {
+                width: 1
+              },
+              xaxis: {
+                type: "category"
+              }
+            };
+
+            if (this.chart) {
+              this.chart.updateSeries(series);
+              return;
+            }
+
+            container.innerHTML = "";
+            this.chart = new ApexCharts(container, options);
+            this.chart.render();
+          },
+          handleFileUpload(event) {
+            const files = Array.from(event.target.files);
+            this.uploadedFiles = [...this.uploadedFiles, ...files];
+          },
+          removeFile(index) {
+            this.uploadedFiles.splice(index, 1);
+          },
+          async extractFromNaturalLanguage() {
+            this.extractingNL = true;
+            // Simulate AI extraction from natural language (in production, this would call Claude API)
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            
+            // Mock extracted data based on natural language input
+            this.form.name = "CRM System Rollout";
+            this.form.businessUnit = "Commercial";
+            this.form.peopleAffected = "200";
+            this.form.stage = "planning";
+            this.form.startDate = "2026-08-01";
+            this.form.endDate = "2026-10-31";
+            this.form.impactedTeams = ["sales", "customer-success"];
+            
+            this.showToast("success", "AI extracted initiative details from your description");
+            this.extractingNL = false;
+            this.naturalLanguageInput = "";
+          },
+          async extractFromDocuments() {
+            this.extracting = true;
+            // Simulate AI extraction (in production, this would call an API)
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            
+            // Mock extracted data
+            this.form.name = "Digital Transformation Phase 2";
+            this.form.businessUnit = "Technology";
+            this.form.peopleAffected = "450";
+            this.form.stage = "planning";
+            this.form.startDate = "2026-06-01";
+            this.form.endDate = "2026-09-30";
+            this.form.impactedTeams = ["engineering", "operations"];
+            
+            this.showToast("success", "AI extracted initiative details from your documents");
+            this.extracting = false;
+            this.uploadedFiles = [];
+          },
+          async submitInitiative() {
+            this.submitting = true;
+            this.fieldErrors = {};
+
+            try {
+              const result = await this.requestJson("/api/initiatives", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                  ...this.form,
+                  peopleAffected: Number(this.form.peopleAffected)
+                })
+              });
+
+              if (!result.ok) {
+                this.fieldErrors = result.payload.errors || {};
+                throw new Error(result.payload.message || "Request failed.");
+              }
+
+              this.showToast("success", "Initiative submitted successfully.");
+              this.form = {
+                name: "",
+                businessUnit: "",
+                impactedTeams: [],
+                peopleAffected: "",
+                startDate: "",
+                endDate: "",
+                stage: "planning"
+              };
+              await this.loadDashboard();
+            } catch (error) {
+              this.showToast("error", error.message);
+            } finally {
+              this.submitting = false;
+            }
+          },
+          async simulate() {
+            if (!this.simulation.initiativeId) {
+              this.showToast("error", "Select an initiative to simulate.");
+              return;
+            }
+
+            this.simulating = true;
+
+            try {
+              const result = await this.requestJson("/api/simulate", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                  initiativeId: Number(this.simulation.initiativeId),
+                  simStartDate: this.simulation.simStartDate,
+                  simEndDate: this.simulation.simEndDate
+                })
+              });
+
+              if (!result.ok) {
+                const firstError = Object.values(result.payload.errors || {})[0];
+                throw new Error(firstError || result.payload.message || "Simulation failed.");
+              }
+
+              const payload = result.payload;
+
+              this.loadMatrix = payload.loadMatrix;
+              this.conflicts = payload.conflicts;
+              this.analysisStage = "analysing";
+              this.renderHeatmap(payload.loadMatrix);
+              void this.refreshRecommendations();
+              return;
+            } catch (error) {
+              this.showToast("error", error.message);
+              this.analysisStage = "error";
+            } finally {
+              this.simulating = false;
+            }
+          },
+          async saveSimulation() {
+            if (!this.simulation.initiativeId) {
+              this.showToast("error", "Select an initiative to save.");
+              return;
+            }
+
+            try {
+              await this.fetchJson(`/api/initiatives/${this.simulation.initiativeId}/save-simulation`, {
+                method: "POST"
+              });
+              this.showToast("success", "Simulation saved.");
+              await this.loadDashboard();
+            } catch (error) {
+              this.showToast("error", error.message);
+            }
+          },
+          async resetSimulation() {
+            if (!this.simulation.initiativeId) {
+              this.showToast("error", "Select an initiative to reset.");
+              return;
+            }
+
+            try {
+              await this.fetchJson(`/api/initiatives/${this.simulation.initiativeId}/reset-simulation`, {
+                method: "POST"
+              });
+              this.showToast("success", "Simulation reset.");
+              this.timingSuggestions = null;
+              await this.loadDashboard();
+            } catch (error) {
+              this.showToast("error", error.message);
+            }
+          },
+          async getTimingSuggestions() {
+            if (!this.simulation.initiativeId) {
+              this.showToast("error", "Select an initiative first.");
+              return;
+            }
+
+            this.loadingSuggestions = true;
+
+            try {
+              const result = await this.requestJson(`/api/initiatives/${this.simulation.initiativeId}/suggest-timing`, {
+                method: "POST"
+              });
+
+              if (!result.ok) {
+                throw new Error(result.payload.message || "Failed to get suggestions.");
+              }
+
+              this.timingSuggestions = result.payload;
+              this.showToast("success", "AI timing analysis complete.");
+            } catch (error) {
+              this.showToast("error", error.message);
+            } finally {
+              this.loadingSuggestions = false;
+            }
+          },
+          applySuggestion(suggestion) {
+            this.simulation.simStartDate = suggestion.startDate;
+            this.simulation.simEndDate = suggestion.endDate;
+            this.showToast("success", `Applied "${suggestion.label}" - click Simulate to preview.`);
+          },
+          async refreshRecommendations() {
+            this.recommendationError = "";
+
+            try {
+              this.analysisStage = "analysing";
+              await this.nextFrame();
+              const [dashboardResult, initiativesResult] = await Promise.all([
+                this.requestJson("/api/dashboard"),
+                this.requestJson("/api/initiatives")
+              ]);
+              const dashboardPayload = dashboardResult.payload;
+
+              if (initiativesResult.ok) {
+                this.initiatives = initiativesResult.payload.initiatives;
+              }
+
+              if (this.hasDashboardData(dashboardPayload)) {
+                this.applyDashboardPayload(dashboardPayload);
+              }
+
+              if (!dashboardResult.ok) {
+                this.analysisStage = dashboardPayload.analysisStage || "error";
+                this.recommendationError = dashboardPayload.message || "Analysis refresh failed.";
+                this.showToast("error", this.recommendationError);
+                return;
+              }
+
+              this.recommendations = dashboardPayload.recommendations || [];
+              this.recommendationError = "";
+              this.analysisStage = dashboardPayload.analysisStage || "done";
+            } catch (error) {
+              this.analysisStage = "error";
+              this.recommendationError = error.message;
+              this.showToast("error", error.message);
+            }
+          }
+        };
+      }
+    </script>
+  </body>
+</html>
